@@ -12,7 +12,7 @@ function regionMode(segment) {
 }
 
 export function releaseTimeline(recording, draft) {
-  const plan = compile(recording, draft.grants, draft.cuts);
+  const plan = compile(recording, draft.grants, draft.cuts, 'public', draft.fades);
   const table = new Map(recording.tracks.map(track => [track.id, track.name]));
   const byCut = new Map(plan.layout.map(clip => [clip.id, { ...clip, segments: [] }]));
   for (const region of plan.regions) {

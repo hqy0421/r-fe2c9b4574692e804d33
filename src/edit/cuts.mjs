@@ -32,12 +32,15 @@ export function moveCut(cuts, id, offset) {
   return ordered;
 }
 
-export function layoutCuts(cuts) {
+export function layoutCuts(cuts, fades = []) {
+  const seams = new Map(fades.map(fade => [fade.left + '\0' + fade.right, fade.durationMs]));
   let position = 0;
-  return cuts.map(cut => {
-    const outputStart = position;
-    position += cut.end - cut.start;
-    return { ...cut, outputStart, outputEnd: position };
+  return cuts.map((cut, index) => {
+    const before = cuts[index - 1];
+    const fadeIn = before ? seams.get(before.id + '\0' + cut.id) ?? 0 : 0;
+    const outputStart = position - fadeIn;
+    position = outputStart + (cut.end - cut.start);
+    return { ...cut, outputStart, outputEnd: position, fadeIn };
   });
 }
 

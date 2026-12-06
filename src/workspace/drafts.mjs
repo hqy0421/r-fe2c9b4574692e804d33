@@ -1,12 +1,14 @@
 import { normalizeGrants } from '../consent/ranges.mjs';
 import { normalizeCuts } from '../edit/cuts.mjs';
+import { normalizeFades } from '../edit/fades.mjs';
 
 export const storageKey = 'foldtone.drafts.v1';
 
 export function initialDraft(recording) {
   return {
     grants: normalizeGrants(recording, recording.defaultGrants),
-    cuts: recording.defaultCuts.map(([start, end], index) => ({ id: 'cut-' + (index + 1), start, end }))
+    cuts: recording.defaultCuts.map(([start, end], index) => ({ id: 'cut-' + (index + 1), start, end })),
+    fades: []
   };
 }
 
@@ -24,9 +26,11 @@ export function restoreDrafts(recordings, raw) {
     if (!draft || !draft.grants || typeof draft.grants !== 'object' || Array.isArray(draft.grants)) {
       throw new Error('录音缺少有效草稿。');
     }
+    const cuts = normalizeCuts(draft.cuts, recording.durationMs);
     return [recording.id, {
       grants: normalizeGrants(recording, draft.grants),
-      cuts: normalizeCuts(draft.cuts, recording.durationMs)
+      cuts,
+      fades: normalizeFades(draft.fades ?? [], cuts)
     }];
   }));
 }

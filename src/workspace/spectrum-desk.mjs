@@ -67,7 +67,7 @@ export function spectrumDesk(dialog, recording, draft, stems, selected) {
 
   function load() {
     const mode = input.value;
-    signal = stems[mode] ?? render(compile(recording, draft.grants, draft.cuts, mode), stems).samples;
+    signal = stems[mode] ?? render(compile(recording, draft.grants, draft.cuts, mode, draft.fades), stems).samples;
     at.max = seconds(Math.max(0, (signal.length - 1) * 1000 / sampleRate));
     if (at.valueAsNumber > Number(at.max)) at.value = "0";
     const active = recording.tracks.find(track => track.id === mode);

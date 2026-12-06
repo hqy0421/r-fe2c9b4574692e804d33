@@ -93,7 +93,7 @@ export function levelsDesk(dialog, recording, draft, stems) {
   }
 
   function rebuild() {
-    audio = render(compile(recording, draft.grants, draft.cuts, mode.value), stems);
+    audio = render(compile(recording, draft.grants, draft.cuts, mode.value, draft.fades), stems);
     summary = levelReport(audio);
     chart.hidden = !audio.durationMs;
     start.value = "0";

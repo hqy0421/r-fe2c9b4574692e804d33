@@ -7,14 +7,14 @@ function range(value, limit, noun) {
 }
 
 export function sourceTime(recording, draft, outputMs) {
-  const plan = compile(recording, draft.grants, draft.cuts);
+  const plan = compile(recording, draft.grants, draft.cuts, 'public', draft.fades);
   range(outputMs, plan.durationMs, "成片时间");
   return locateSource(plan.layout, outputMs);
 }
 
 export function outputPositions(recording, draft, sourceMs) {
   range(sourceMs, recording.durationMs, "原带时间");
-  const plan = compile(recording, draft.grants, draft.cuts);
+  const plan = compile(recording, draft.grants, draft.cuts, 'public', draft.fades);
   return plan.layout.flatMap(cut => (cut.start <= sourceMs && sourceMs < cut.end) ? [{
     cutId: cut.id, output: cut.outputStart + sourceMs - cut.start,
     start: cut.start, end: cut.end, outputStart: cut.outputStart, outputEnd: cut.outputEnd,

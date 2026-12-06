@@ -1,4 +1,4 @@
-import { compile, partition } from "../audio/mix.mjs";
+import { compile, outputRegions, partition } from "../audio/mix.mjs";
 
 function voiceTotals(tracks, regions) {
   const counts = new Map(tracks.map(track => [track.id, {
@@ -13,7 +13,7 @@ function voiceTotals(tracks, regions) {
   }
   for (const [id, row] of counts) {
     row.appearances = new Set(regions.filter(region => region.active.includes(id))
-      .map(region => region.cutId ?? "source")).size;
+      .flatMap(region => region.cutIds ?? [region.cutId ?? "source"])).size;
   }
   return [...counts.values()];
 }
@@ -31,13 +31,14 @@ function area(rows) {
 }
 
 export function inspectPermission(recording, draft) {
-  const output = compile(recording, draft.grants, draft.cuts);
+  const output = compile(recording, draft.grants, draft.cuts, 'public', draft.fades);
   const original = partition(recording, draft.grants);
+  const released = outputRegions(output);
   return {
     id: recording.id,
     recording: recording.title,
     source: { tracks: voiceTotals(recording.tracks, original), duration: recording.durationMs, groups: area(original) },
-    released: { tracks: voiceTotals(recording.tracks, output.regions), duration: output.durationMs, groups: area(output.regions) },
+    released: { tracks: voiceTotals(recording.tracks, released), duration: output.durationMs, groups: area(released) },
     segments: output.layout.map(cut => {
       const selected = output.regions.filter(region => region.cutId === cut.id);
       return { ...cut, groups: area(selected), tracks: voiceTotals(recording.tracks, selected) };

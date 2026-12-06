@@ -67,6 +67,42 @@ test("发布时间表和听审单使用真实摘录顺序及覆盖状态", () =>
   assert.match(sheet, /&lt;注释&gt;/);
 });
 
+test("叠化后发布覆盖、位置换算与成片实际时长保持一致", () => {
+  const draft = initialDraft(recording);
+  draft.fades = [
+    { left: "cut-1", right: "cut-2", durationMs: 800 },
+    { left: "cut-2", right: "cut-3", durationMs: 1000 },
+  ];
+  const expected = draft.cuts.reduce((sum, cut) => sum + cut.end - cut.start, 0) - 1800;
+  const report = inspectPermission(recording, draft);
+  const timeline = releaseTimeline(recording, draft);
+  assert.equal(timeline.duration, expected);
+  assert.equal(report.released.duration, expected);
+  assert.equal(Object.values(report.released.groups).reduce((a, b) => a + b, 0), expected);
+  assert.deepEqual(sourceTime(recording, draft, 6400), { id: "cut-1", sourceMs: 6400 });
+  assert.deepEqual(sourceTime(recording, draft, 7200), { id: "cut-2", sourceMs: 9600 });
+  assert.deepEqual(outputPositions(recording, draft, 8800).map(row => row.output), [6400]);
+  const sheet = listeningSheet(recording, draft);
+  assert.match(sheet, /17\.000 秒/);
+});
+
+test("剪辑副本连同接缝叠化一起保存、导出和恢复", () => {
+  const storage = memory();
+  const library = copyShelf(storage, recordings);
+  const draft = initialDraft(recording);
+  draft.fades = [{ left: "cut-1", right: "cut-2", durationMs: 400 }];
+  const record = library.save({
+    title: "带叠化", by: "编辑", recording: recording.id, timestamp: "2026-12-05T00:00:00Z",
+    draft, remark: "",
+  });
+  assert.deepEqual(openCopy(recording, exportCopy(recording, record)).draft.fades, draft.fades);
+  draft.fades = [];
+  assert.deepEqual(library.list(recording.id)[0].draft.fades, [{ left: "cut-1", right: "cut-2", durationMs: 400 }]);
+  const broken = JSON.parse(exportCopy(recording, record));
+  broken.copy.draft.fades = [{ left: "cut-1", right: "cut-2", durationMs: 99999 }];
+  assert.throws(() => openCopy(recording, JSON.stringify(broken)), /越过 cut-1 一侧/);
+});
+
 test("移动波形缩放和平移后的定位保持实际毫秒", () => {
   const part = zoomAround(10000, { start: 0, end: 10000 }, 6000, .5);
   assert.deepEqual(part, { start: 3000, end: 8000 });

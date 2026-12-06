@@ -1,6 +1,7 @@
 import { recordings, synthesize, framesPerMs } from '../fixtures/catalog.mjs';
 import { canonicalRanges, parseRange } from '../consent/ranges.mjs';
 import { appendCut, moveCut } from '../edit/cuts.mjs';
+import { clearFade, pruneFades, setFade } from '../edit/fades.mjs';
 import { bookmarkShelf } from '../edit/bookmarks.mjs';
 import { compile, coverage, partition, render, waveform } from '../audio/mix.mjs';
 import { Player } from '../playback/player.mjs';
@@ -89,8 +90,8 @@ function drawWave(canvas, tracks) {
 
 function paint() {
   if (!drafts || !stems) return;
-  const { grants, cuts } = drafts[recording.id];
-  const plan = compile(recording, grants, cuts);
+  const { grants, cuts, fades } = drafts[recording.id];
+  const plan = compile(recording, grants, cuts, 'public', fades);
   drawWave(byId('lanes'), recording.tracks.map(track => ({
     samples: stems[track.id], color: track.color, grants: grants[track.id]
   })));
@@ -98,7 +99,7 @@ function paint() {
 }
 
 function showDraft() {
-  const { grants, cuts } = drafts[recording.id];
+  const { grants, cuts, fades } = drafts[recording.id];
   byId('grants').innerHTML = recording.tracks.map(track => {
     const ranges = grants[track.id].map((range, index) =>
       '<button type="button" data-track="' + track.id + '" data-grant="' + index + '" aria-label="移除'
@@ -118,20 +119,34 @@ function showDraft() {
       + '</span><span class="region-status">' + label + '</span></button></li>';
   }).join('');
 
-  const plan = compile(recording, grants, cuts);
+  const plan = compile(recording, grants, cuts, 'public', fades);
   const report = coverage(plan);
   byId('coverage').textContent = cuts.length
     ? '时长 ' + seconds(plan.durationMs) + ' 秒 · 有许可声部 ' + seconds(report.withAudio)
       + ' 秒 · 全部发声声部被屏蔽 ' + seconds(report.silenced) + ' 秒'
+      + (fades.length ? ' · 叠化 ' + fades.length + ' 处' : '')
     : '从原带选择一段并加入成片。';
-  byId('cuts').innerHTML = plan.layout.map((cut, index) =>
-    '<li><div class="cut-label"><strong>成片 ' + rangeLabel([cut.outputStart, cut.outputEnd])
-    + '</strong><span>原带 ' + rangeLabel([cut.start, cut.end]) + '</span></div>'
-    + '<div class="cut-actions" data-cut="' + cut.id + '">'
-    + '<button type="button" data-move="-1" ' + (index === 0 ? 'disabled' : '') + '>上移</button>'
-    + '<button type="button" data-move="1" ' + (index === cuts.length - 1 ? 'disabled' : '') + '>下移</button>'
-    + '<button type="button" data-remove>移除</button></div></li>'
-  ).join('');
+  const fadeBySeam = new Map(fades.map(fade => [fade.left + '>' + fade.right, fade.durationMs]));
+  byId('cuts').innerHTML = plan.layout.map((cut, index) => {
+    const next = plan.layout[index + 1];
+    let seam = '';
+    if (next) {
+      const fade = fadeBySeam.get(cut.id + '>' + next.id);
+      seam = '<div class="seam" data-left="' + cut.id + '" data-right="' + next.id + '">'
+        + '<label>与下一段叠化（毫秒）<input type="number" data-fade-ms min="1" step="1" inputmode="numeric"'
+        + (fade === undefined ? ' placeholder="如 400"' : ' value="' + fade + '"') + '></label>'
+        + '<span class="seam-actions"><button type="button" data-fade-set>设置叠化</button>'
+        + (fade === undefined ? '' : '<button type="button" data-fade-clear>清除</button>'
+          + '<span class="seam-state">已设 ' + fade + ' 毫秒</span>')
+        + '</span></div>';
+    }
+    return '<li><div class="cut-label"><strong>成片 ' + rangeLabel([cut.outputStart, cut.outputEnd])
+      + '</strong><span>原带 ' + rangeLabel([cut.start, cut.end]) + '</span></div>'
+      + '<div class="cut-actions" data-cut="' + cut.id + '">'
+      + '<button type="button" data-move="-1" ' + (index === 0 ? 'disabled' : '') + '>上移</button>'
+      + '<button type="button" data-move="1" ' + (index === cuts.length - 1 ? 'disabled' : '') + '>下移</button>'
+      + '<button type="button" data-remove>移除</button></div>' + seam + '</li>';
+  }).join('');
   byId('save-wav').disabled = !cuts.length;
   byId('play-cut').disabled = !cuts.length;
   paint();
@@ -174,12 +189,12 @@ function attempt(action) {
   };
 }
 
-async function listen(cuts, mode, label) {
+async function listen(cuts, mode, label, fades = []) {
   stopPlayback(label + ' · 准备播放');
   const epoch = pending;
   byId('stop').disabled = false;
   try {
-    const audio = render(compile(recording, drafts[recording.id].grants, cuts, mode), stems);
+    const audio = render(compile(recording, drafts[recording.id].grants, cuts, mode, fades), stems);
     const started = await player.play(audio);
     if (epoch !== pending) return;
     if (started) byId('status').textContent = label + ' · 播放中';
@@ -233,14 +248,28 @@ for (const [id, mode, label] of [
 byId('cuts').addEventListener('click', attempt(event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { cut } = button.parentElement.dataset;
   const draft = drafts[recording.id];
+  const seam = button.closest('.seam');
+  if (seam) {
+    const { left, right } = seam.dataset;
+    if (button.hasAttribute('data-fade-set')) {
+      const durationMs = Number(seam.querySelector('[data-fade-ms]').value);
+      commit({ ...draft, fades: setFade(draft.fades, draft.cuts, left, right, durationMs) });
+    } else if (button.hasAttribute('data-fade-clear')) {
+      commit({ ...draft, fades: clearFade(draft.fades, draft.cuts, left, right) });
+    }
+    return;
+  }
+  const { cut } = button.parentElement.dataset;
   const cuts = button.hasAttribute('data-remove')
     ? draft.cuts.filter(item => item.id !== cut) : moveCut(draft.cuts, cut, Number(button.dataset.move));
-  commit({ ...draft, cuts });
+  commit({ ...draft, cuts, fades: pruneFades(draft.fades, cuts) });
 }));
 byId('stop').addEventListener('click', () => stopPlayback('试听已停止'));
-byId('play-cut').addEventListener('click', attempt(() => listen(drafts[recording.id].cuts, 'public', '成片试听')));
+byId('play-cut').addEventListener('click', attempt(() => {
+  const { cuts, fades } = drafts[recording.id];
+  listen(cuts, 'public', '成片试听', fades);
+}));
 byId('save-wav').addEventListener('click', attempt(() => {
   downloadRelease(prepareRelease(recording, drafts[recording.id], stems));
 }));

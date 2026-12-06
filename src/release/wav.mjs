@@ -28,7 +28,7 @@ export function encodeWav({ samples, sampleRate }) {
 }
 
 export function prepareRelease(recording, draft, stems) {
-  const plan = compile(recording, draft.grants, draft.cuts);
+  const plan = compile(recording, draft.grants, draft.cuts, 'public', draft.fades);
   if (!plan.durationMs) throw new RangeError('成片里至少需要一个摘录。');
   return { filename: recording.id + '-public.wav', bytes: encodeWav(render(plan, stems)) };
 }

@@ -72,8 +72,8 @@ export function copiesDesk(dialog, recording, current, shelf, apply) {
   }
 
   function inspect(copy) {
-    const before = compile(recording, current.grants, current.cuts).durationMs;
-    const after = compile(recording, copy.draft.grants, copy.draft.cuts).durationMs;
+    const before = compile(recording, current.grants, current.cuts, "public", current.fades).durationMs;
+    const after = compile(recording, copy.draft.grants, copy.draft.cuts, "public", copy.draft.fades).durationMs;
     const differences = permissionDiff(recording, current, copy.draft);
     const title = node("h3", copy.title);
     const stats = node("div", null, { class: "ft-stats" });
